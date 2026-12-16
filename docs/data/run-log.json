@@ -1,5 +1,73 @@
 {
- "ran_at": "2026-10-21T17:00:00+05:30",
- "brands": {},
- "note": "Seed data collected manually on 21 Oct 2026."
+ "ran_at": "2026-12-16T13:05:11.447Z",
+ "brands": {
+  "Hero MotoCorp": {
+   "ok": true,
+   "rows": 64,
+   "priced": 64,
+   "seconds": 41
+  },
+  "VIDA (Hero)": {
+   "ok": true,
+   "rows": 9,
+   "priced": 9,
+   "seconds": 8
+  },
+  "TVS Motor": {
+   "ok": true,
+   "rows": 84,
+   "priced": 81,
+   "seconds": 34
+  },
+  "bajaj": {
+   "ok": false,
+   "error": "page.evaluate: SyntaxError: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON",
+   "seconds": 5
+  },
+  "chetak": {
+   "ok": false,
+   "error": "page.evaluate: SyntaxError: Unexpected token '<', \"<html>\r\n<h\"... is not valid JSON",
+   "seconds": 37
+  },
+  "Honda": {
+   "ok": true,
+   "rows": 60,
+   "priced": 52,
+   "seconds": 30
+  },
+  "royalenfield": {
+   "ok": false,
+   "error": "Configurator did not load its price files",
+   "seconds": 60
+  },
+  "Suzuki": {
+   "ok": true,
+   "rows": 24,
+   "priced": 24,
+   "seconds": 17
+  },
+  "Yamaha": {
+   "ok": true,
+   "rows": 32,
+   "priced": 32,
+   "seconds": 21
+  },
+  "Ather Energy": {
+   "ok": true,
+   "rows": 14,
+   "priced": 14,
+   "seconds": 6
+  },
+  "ola": {
+   "ok": false,
+   "error": "no prices returned",
+   "seconds": 45
+  }
+ },
+ "summary": {
+  "brands_ok": 7,
+  "brands_failed": 4,
+  "rows": 378,
+  "dropped": 223
+ }
 }
