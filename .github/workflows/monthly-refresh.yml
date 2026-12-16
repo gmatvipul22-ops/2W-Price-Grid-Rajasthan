@@ -14,19 +14,15 @@ concurrency:
 
 jobs:
   refresh:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.56.1-noble
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
+      - uses: actions/checkout@v5
 
       - name: Install
-        run: |
-          npm install --no-audit --no-fund
-          npx playwright install --with-deps chromium
+        run: npm install --no-audit --no-fund
 
       - name: Collect prices from brand websites
         run: node scraper/run.js
@@ -34,12 +30,13 @@ jobs:
       - name: Save new prices
         if: always()
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git config user.name "price-bot"
           git config user.email "price-bot@users.noreply.github.com"
           git add docs/data
           if git diff --cached --quiet; then
             echo "No changes."
           else
-            git commit -m "Prices refreshed $(TZ=Asia/Kolkata date +%Y-%m-%d)"
+            git commit -m "Prices refreshed $(date +%Y-%m-%d)"
             git push
           fi
