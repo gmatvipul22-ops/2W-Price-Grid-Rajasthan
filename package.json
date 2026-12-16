@@ -1,0 +1,14 @@
+{
+  "name": "jaipur-2w-prices",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Ex-showroom Jaipur prices of every two-wheeler, read from brands' official websites, refreshed monthly.",
+  "scripts": {
+    "refresh": "node scraper/run.js",
+    "serve": "npx --yes http-server docs -p 8080 -c-1"
+  },
+  "dependencies": {
+    "playwright": "1.56.1"
+  },
+  "engines": { "node": ">=18" }
+}

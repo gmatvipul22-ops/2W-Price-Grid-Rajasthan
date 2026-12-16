@@ -1,0 +1,139 @@
+// Monthly refresh: opens each brand's official website in a headless browser,
+// reads its Jaipur / Rajasthan ex-showroom prices, compares with last month,
+// and writes docs/data/prices.json (what the app shows) plus a monthly history file.
+//
+// Usage:  node scraper/run.js            (all brands)
+//         node scraper/run.js hero tvs   (only these brands; others keep last month's rows)
+
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require('playwright');
+
+const DATA = path.join(__dirname, '..', 'docs', 'data');
+const BRANDS = ['hero', 'vida', 'tvs', 'bajaj', 'chetak', 'honda', 'royalenfield', 'suzuki', 'yamaha', 'ather', 'ola'];
+const BRAND_TIMEOUT_MS = 15 * 60 * 1000;
+
+const today = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10); // IST date
+const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const keyOf = (r) => `${r.brand} | ${r.model} | ${r.variant}`;
+
+function readJson(file, fallback) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return fallback; }
+}
+
+function withTimeout(promise, ms, label) {
+  let t;
+  return Promise.race([promise, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(`${label} timed out`)), ms); })]).finally(() => clearTimeout(t));
+}
+
+async function scrapeBrand(browser, name) {
+  const mod = require(`./brands/${name}.js`);
+  const context = await browser.newContext({
+    locale: 'en-IN',
+    timezoneId: 'Asia/Kolkata',
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+    viewport: { width: 1366, height: 900 },
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(120000);
+  try {
+    if (mod.url) {
+      await page.goto(mod.url, { waitUntil: 'domcontentloaded', timeout: 120000 });
+      await page.waitForTimeout(4000);
+    }
+    const rows = await withTimeout(mod.run(page), BRAND_TIMEOUT_MS, mod.brand);
+    return {
+      mod,
+      rows: (rows || [])
+        .filter((r) => r && r.model && r.variant)
+        .map((r) => ({
+          brand: r.brand || mod.brand,
+          segment: r.segment || 'Motorcycle',
+          model: String(r.model).trim(),
+          variant: String(r.variant).trim(),
+          price: Number.isFinite(r.price) && r.price > 0 ? Math.round(r.price) : null,
+          basis: mod.basis,
+          source: mod.source,
+          note: r.note || '',
+        })),
+    };
+  } finally {
+    await context.close();
+  }
+}
+
+(async () => {
+  const only = process.argv.slice(2).map((s) => s.toLowerCase());
+  const todo = only.length ? BRANDS.filter((b) => only.includes(b)) : BRANDS;
+
+  const prevFile = readJson(path.join(DATA, 'prices.json'), { rows: [] });
+  const prevRows = prevFile.rows || [];
+  const prevById = new Map(prevRows.map((r) => [r.id, r]));
+  const prevByNorm = new Map(prevRows.map((r) => [norm(r.id), r]));
+
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || undefined });
+  const log = { ran_at: new Date().toISOString(), brands: {} };
+  const fresh = [];
+  const refreshedBrands = new Set();
+
+  for (const name of todo) {
+    const started = Date.now();
+    try {
+      const { mod, rows } = await scrapeBrand(browser, name);
+      const priced = rows.filter((r) => r.price != null).length;
+      const brandsHere = new Set(rows.map((r) => r.brand));
+      const before = prevRows.filter((r) => brandsHere.has(r.brand)).length;
+      if (priced === 0) throw new Error('no prices returned');
+      fresh.push(...rows);
+      rows.forEach((r) => refreshedBrands.add(r.brand));
+      log.brands[mod.brand] = {
+        ok: true, rows: rows.length, priced, seconds: Math.round((Date.now() - started) / 1000),
+        warning: before && rows.length < before * 0.5 ? `Only ${rows.length} rows vs ${before} last time — check the site` : undefined,
+      };
+      console.log(`✓ ${mod.brand}: ${rows.length} rows (${priced} priced)`);
+    } catch (e) {
+      log.brands[name] = { ok: false, error: String(e.message || e).slice(0, 300), seconds: Math.round((Date.now() - started) / 1000) };
+      console.log(`✗ ${name}: ${e.message}`);
+    }
+  }
+  await browser.close();
+
+  // Build this month's table.
+  const out = [];
+  const usedIds = new Set();
+  for (const r of fresh) {
+    let id = keyOf(r);
+    if (usedIds.has(id)) continue;
+    usedIds.add(id);
+    const prev = prevById.get(id) || prevByNorm.get(norm(id));
+    out.push({ id, ...r, prev_price: prev ? prev.price : null, checked_on: today, is_new: !prev });
+  }
+  // Brands not refreshed this time keep last month's rows, clearly marked.
+  for (const r of prevRows) {
+    if (refreshedBrands.has(r.brand)) continue;
+    if (usedIds.has(r.id)) continue;
+    usedIds.add(r.id);
+    out.push({ ...r, prev_price: r.prev_price ?? null, note: (r.stale ? r.note : `Not refreshed on ${today} (site error) — last checked ${r.checked_on}. ${r.note || ''}`).trim(), stale: true });
+  }
+  // Variants that disappeared from a refreshed brand's site.
+  const outNorm = new Set(out.map((o) => norm(o.id)));
+  const dropped = prevRows.filter((r) => refreshedBrands.has(r.brand) && !outNorm.has(norm(r.id)))
+    .map((r) => ({ id: r.id, brand: r.brand, model: r.model, variant: r.variant, last_price: r.price, last_checked: r.checked_on }));
+
+  out.sort((a, b) => a.brand.localeCompare(b.brand) || a.model.localeCompare(b.model) || (a.price ?? 1e12) - (b.price ?? 1e12));
+
+  const okCount = Object.values(log.brands).filter((b) => b.ok).length;
+  log.summary = { brands_ok: okCount, brands_failed: todo.length - okCount, rows: out.length, dropped: dropped.length };
+
+  if (okCount === 0) {
+    fs.writeFileSync(path.join(DATA, 'run-log.json'), JSON.stringify(log, null, 1));
+    console.error('Every brand failed — keeping last month\'s data unchanged.');
+    process.exit(1);
+  }
+
+  fs.mkdirSync(path.join(DATA, 'history'), { recursive: true });
+  fs.writeFileSync(path.join(DATA, 'prices.json'), JSON.stringify({ checked_on: today, rows: out, dropped }, null, 0));
+  fs.writeFileSync(path.join(DATA, 'history', `${today.slice(0, 7)}.json`), JSON.stringify({ month: today.slice(0, 7), rows: out }));
+  fs.writeFileSync(path.join(DATA, 'run-log.json'), JSON.stringify(log, null, 1));
+  console.log(`Saved ${out.length} rows (${okCount}/${todo.length} brands refreshed, ${dropped.length} dropped variants).`);
+})();
