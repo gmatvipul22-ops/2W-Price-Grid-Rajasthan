@@ -73,17 +73,18 @@ footer { font-size: 12px; color: var(--muted); }
   <section class="tiles" id="tiles">
     <div class="card tile"><div class="lbl">Variants priced</div><div class="big" id="t-priced">—</div><div class="sub" id="t-brands">—</div></div>
     <div class="card tile"><div class="lbl">Lowest ex-showroom</div><div class="big" id="t-min">—</div><div class="sub" id="t-min-l">—</div></div>
-    <div class="card tile"><div class="lbl">Price changes vs previous month</div><div class="big" id="t-chg">—</div><div class="sub" id="t-chg-l">—</div></div>
+    <div class="card tile"><div class="lbl">Price changes vs previous price</div><div class="big" id="t-chg">—</div><div class="sub" id="t-chg-l">—</div></div>
     <div class="card tile"><div class="lbl">Checked on</div><div class="big" id="t-date">—</div><div class="sub">Refreshes on the 15th of every month</div></div>
   </section>
 
   <section class="card" id="list">
     <h2>All models and variants</h2>
-    <p class="note">Ex-showroom Jaipur, read from each brand's official website. One price column per month, newest first, with the date it was checked; a new column is added after every monthly refresh. Change compares the latest month with the month before it. Click a column heading to sort.</p>
+    <p class="note">Ex-showroom Jaipur, read from each brand's official website. One price column per month, newest first, with the date it was checked; a new column is added after every monthly refresh. Change compares the latest price with the most recent earlier month that has a price. Click a column heading to sort.<br>* Months marked “as on” were filled in later from official price files kept online: Royal Enfield's own dated price lists (Dec 2025 onwards) and archived copies of VIDA's price file (Mar and Jun 2026). Other brands' websites don't keep past prices, so those cells are blank. Hover a price to see its source.</p>
     <div class="filters">
       <select id="f-brand" aria-label="Brand"></select>
       <select id="f-seg" aria-label="Segment"></select>
       <input id="f-q" type="search" placeholder="Search model or variant" aria-label="Search">
+      <select id="f-months" aria-label="Months shown"><option value="all">All months</option><option value="13">Last 12 months + now</option><option value="7">Last 6 months + now</option><option value="4">Last 3 months + now</option></select>
       <label class="chk"><input type="checkbox" id="f-chg"> Changed only</label>
       <button class="btn" id="dl" type="button">Download CSV</button>
       <span class="count" id="count"></span>
@@ -128,19 +129,22 @@ async function load() {
   past.forEach((m, i) => {
     const h = hist[i]; if (!h) return;
     const byId = new Map(), byNorm = new Map();
-    for (const r of h.rows || []) if (!r.unmatched) { byId.set(r.id, r.price); byNorm.set(norm(r.id), r.price); }
-    MONTHS.push({ month: m.month, checked_on: m.checked_on || (h.rows[0] && h.rows[0].checked_on), key: 'm' + m.month, byId, byNorm });
+    for (const r of h.rows || []) if (!r.unmatched && r.price != null) { byId.set(r.id, r); byNorm.set(norm(r.id), r); }
+    MONTHS.push({ month: m.month, checked_on: m.checked_on || (h.rows[0] && h.rows[0].checked_on), backfilled: !!(m.backfilled || h.backfilled), key: 'm' + m.month, byId, byNorm });
   });
   ROWS = p.rows.map((r) => {
     const o = { ...r };
-    MONTHS.slice(1).forEach((m, i) => {
-      let v = m.byId.has(r.id) ? m.byId.get(r.id) : m.byNorm.get(norm(r.id));
-      // The month just before this one is also what the refresh compared against.
-      if (v == null && i === 0 && r.prev_price != null) v = r.prev_price;
-      o[m.key] = v ?? null;
+    o.src = {};
+    MONTHS.slice(1).forEach((m) => {
+      const h = m.byId.get(r.id) || m.byNorm.get(norm(r.id));
+      o[m.key] = h ? h.price : null;
+      if (h && h.source_note) o.src[m.key] = h.source_note;
     });
-    const before = MONTHS[1] ? o[MONTHS[1].key] : r.prev_price;
+    // Change = latest price vs the most recent earlier month that has a price for this variant.
+    const prevM = MONTHS.slice(1).find((m) => o[m.key] != null);
+    const before = prevM ? o[prevM.key] : r.prev_price;
     o.change = r.price != null && before != null ? r.price - before : null;
+    o.change_vs = prevM ? monthName(prevM.month) : '';
     return o;
   });
   header();
@@ -166,7 +170,7 @@ function summary(p) {
   $('t-chg-l').textContent = both.length ? `${up} up, ${changed.length - up} down` : 'First snapshot — nothing to compare yet';
   $('t-date').textContent = fmtDate(p.checked_on);
   $('lede').textContent = both.length
-    ? `${changed.length} of ${both.length} variants changed price since ${MONTHS[1] ? monthName(MONTHS[1].month) : 'last check'} (${up} up, ${changed.length - up} down). Prices run from ${inr.format(lo.price)} to ${inr.format(hi.price)}.`
+    ? `${changed.length} of ${both.length} variants changed price since their previous saved price (${up} up, ${changed.length - up} down). Prices run from ${inr.format(lo.price)} to ${inr.format(hi.price)}.`
     : `${priced.length} variants priced across ${brands} brands, from ${inr.format(lo.price)} to ${inr.format(hi.price)}. Month-on-month changes appear after the next refresh.`;
 }
 
@@ -181,6 +185,11 @@ function status(log) {
   for (const [n, b] of warn) { const c = el('span', 'chip bad', `${n}: check`); c.title = b.warning; box.append(c); }
 }
 
+function shownMonths() {
+  const n = $('f-months') ? $('f-months').value : 'all';
+  return n === 'all' ? MONTHS : MONTHS.slice(0, Number(n));
+}
+
 function header() {
   const tr = $('head'); tr.replaceChildren();
   const th = (k, label, cls, date) => {
@@ -188,8 +197,8 @@ function header() {
     if (date) c.append(el('span', 'dt', date)); tr.append(c);
   };
   th('brand', 'Brand'); th('segment', 'Segment', 'hide-sm'); th('model', 'Model'); th('variant', 'Variant');
-  MONTHS.forEach((m, i) => th(m.key, `Ex-showroom ${monthName(m.month)}`, 'num' + (i > 1 ? ' hide-sm' : ''), m.checked_on ? `checked ${fmtDate(m.checked_on)}` : ''));
-  th('change', 'Change', 'num', MONTHS[1] ? `vs ${monthName(MONTHS[1].month)}` : '');
+  shownMonths().forEach((m, i) => th(m.key, `Ex-showroom ${monthName(m.month)}`, 'num' + (i > 1 ? ' hide-sm' : ''), m.checked_on ? (m.backfilled ? `as on ${fmtDate(m.checked_on)}*` : `checked ${fmtDate(m.checked_on)}`) : ''));
+  th('change', 'Change', 'num', 'vs previous price');
   th(null, 'Notes', 'hide-sm');
 }
 
@@ -198,13 +207,18 @@ function filters() {
   opts($('f-brand'), [...new Set(ROWS.map((r) => r.brand))].sort(), 'All brands');
   opts($('f-seg'), [...new Set(ROWS.map((r) => r.segment))].sort(), 'All segments');
   ['f-brand', 'f-seg', 'f-chg'].forEach((id) => $(id).addEventListener('change', draw));
+  $('f-months').addEventListener('change', () => { header(); bindSort(); draw(); });
   $('f-q').addEventListener('input', draw);
+  bindSort();
+  $('dl').addEventListener('click', downloadCsv);
+}
+
+function bindSort() {
   document.querySelectorAll('th[data-k] button').forEach((b) => b.addEventListener('click', () => {
     const k = b.parentElement.dataset.k;
     if (k === sortKey) dir = -dir; else { sortKey = k; dir = 1; }
     draw();
   }));
-  $('dl').addEventListener('click', downloadCsv);
 }
 
 function visible() {
@@ -230,9 +244,10 @@ function draw() {
     if (r.stale) v.append(el('span', 'pill stale', 'Not refreshed'));
     const p = td(tr, r.price != null ? inr.format(r.price) : '', 'num');
     if (r.price == null) p.append(el('span', 'pill na', 'Not listed'));
-    MONTHS.slice(1).forEach((m, i) => td(tr, r[m.key] != null ? inr.format(r[m.key]) : '', 'num old' + (i > 0 ? ' hide-sm' : '')));
+    shownMonths().slice(1).forEach((m, i) => { const c = td(tr, r[m.key] != null ? inr.format(r[m.key]) : '', 'num old' + (i > 0 ? ' hide-sm' : '')); if (r.src[m.key]) c.title = r.src[m.key]; });
     const c = td(tr, r.change == null ? '' : r.change === 0 ? '—' : (r.change > 0 ? '+' : '−') + inr.format(Math.abs(r.change)), 'num');
     if (r.change > 0) c.classList.add('up'); else if (r.change < 0) c.classList.add('down');
+    if (r.change != null && r.change_vs) c.title = `vs ${r.change_vs}`;
     td(tr, r.note || '', 'small hide-sm');
     tb.append(tr);
   }
@@ -253,8 +268,8 @@ function dropped(list) {
 }
 
 function downloadCsv() {
-  const cols = ['brand', 'segment', 'model', 'variant', ...MONTHS.map((m) => m.key), 'change', 'basis', 'source', 'note'];
-  const names = ['Brand', 'Segment', 'Model', 'Variant', ...MONTHS.map((m) => `Ex-showroom ${monthName(m.month)} (checked ${m.checked_on || '?'})`), 'Change', 'Basis', 'Source', 'Note'];
+  const cols = ['brand', 'segment', 'model', 'variant', ...MONTHS.map((m) => m.key), 'change', 'change_vs', 'basis', 'source', 'note'];
+  const names = ['Brand', 'Segment', 'Model', 'Variant', ...MONTHS.map((m) => `Ex-showroom ${monthName(m.month)} (${m.backfilled ? 'as on' : 'checked'} ${m.checked_on || '?'})`), 'Change', 'Change vs', 'Basis', 'Source', 'Note'];
   const esc = (v) => v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
   const csv = [names.map(esc).join(','), ...visible().map((r) => cols.map((c) => esc(r[c])).join(','))].join('\n');
   const a = document.createElement('a');

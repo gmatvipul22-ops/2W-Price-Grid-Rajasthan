@@ -160,7 +160,7 @@ async function scrapeBrand(browser, name) {
   const months = fs.readdirSync(path.join(DATA, 'history')).filter((f) => /^\d{4}-\d{2}\.json$/.test(f)).sort().reverse().map((f) => {
     const m = f.slice(0, 7);
     if (m === today.slice(0, 7)) return { month: m, checked_on: today };
-    try { const h = JSON.parse(fs.readFileSync(path.join(DATA, 'history', f), 'utf8')); return { month: m, checked_on: h.checked_on || (h.rows && h.rows[0] && h.rows[0].checked_on) || null }; }
+    try { const h = JSON.parse(fs.readFileSync(path.join(DATA, 'history', f), 'utf8')); return { month: m, checked_on: h.checked_on || (h.rows && h.rows[0] && h.rows[0].checked_on) || null, ...(h.backfilled ? { backfilled: true } : {}) }; }
     catch { return { month: m, checked_on: null }; }
   });
   fs.writeFileSync(path.join(DATA, 'history', 'index.json'), JSON.stringify({ months }, null, 1));
