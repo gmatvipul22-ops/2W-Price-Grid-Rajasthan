@@ -59,34 +59,41 @@ module.exports = {
         await page.waitForSelector('#priceSectionStatesDropDown', { timeout: 30000, state: 'attached' });
         const ev = await page.evaluate(async () => {
           const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-          const pick = async (id, txt) => {
-            const s = document.getElementById(id);
-            const o = [...s.options].find((x) => x.text.trim() === txt);
-            if (!o) return false;
-            s.value = o.value;
-            if (window.jQuery) { if (jQuery(s).selectpicker) jQuery(s).selectpicker('refresh'); jQuery(s).trigger('change'); } else s.dispatchEvent(new Event('change', { bubbles: true }));
-            await wait(3000);
-            return true;
-          };
-          if (!(await pick('priceSectionStatesDropDown', 'Rajasthan'))) return { err: 'Rajasthan not offered' };
-          if (!(await pick('priceSectionCityDropDown', 'Jaipur'))) return { err: 'Jaipur not offered' };
+          const fire = (s) => { if (window.jQuery) { if (jQuery(s).selectpicker) jQuery(s).selectpicker('refresh'); jQuery(s).trigger('change'); } else s.dispatchEvent(new Event('change', { bubbles: true })); };
+          const findOpt = (id, txt) => [...document.getElementById(id).options].find((x) => x.text.trim().toLowerCase() === txt.toLowerCase());
+          // Wait (up to `ms`) for an option to appear in a dropdown; the city list loads after the state is picked.
+          const waitOpt = async (id, txt, ms) => { for (let t = 0; t < ms; t += 500) { const o = findOpt(id, txt); if (o) return o; await wait(500); } return null; };
+          const choose = async (id, txt, ms) => { const o = await waitOpt(id, txt, ms); if (!o) return false; const s = document.getElementById(id); s.value = o.value; fire(s); return true; };
           const grab = () => { const m = document.body.innerText.match(/Ex-Showroom Price[^\n]*\n?(?:\([^)]*\)\n)?\s*₹\s*([\d\s,]+)/i); return m ? Number(m[1].replace(/\D/g, '')) : null; };
+
+          if (!(await choose('priceSectionStatesDropDown', 'Rajasthan', 30000))) return { err: 'Rajasthan not offered' };
+          let gotCity = await choose('priceSectionCityDropDown', 'Jaipur', 30000);
+          if (!gotCity) { // pick the state once more, then wait again
+            await choose('priceSectionStatesDropDown', 'Rajasthan', 5000);
+            gotCity = await choose('priceSectionCityDropDown', 'Jaipur', 30000);
+          }
+          if (!gotCity) return { err: 'Jaipur not offered' };
+          await wait(4000);
           const v = document.getElementById('priceSectionVariantList');
           const res = [];
+          let last = grab();
           for (const o of [...v.options]) {
             v.value = o.value;
-            if (window.jQuery) { if (jQuery(v).selectpicker) jQuery(v).selectpicker('refresh'); jQuery(v).trigger('change'); }
-            await wait(2500);
-            res.push([o.text.trim(), grab()]);
+            fire(v);
+            // Wait for the shown price to change (up to 10 s); some variants share a price.
+            let p = grab();
+            for (let t = 0; t < 10000 && (p == null || (p === last && res.length > 0)); t += 500) { await wait(500); p = grab(); }
+            res.push([o.text.trim(), p]);
+            last = p;
           }
           return { res };
         });
-        if (ev.err) { out.push({ segment: 'Electric Scooter', model, variant: 'All', price: null, note: `No Jaipur price on tvsmotor.com (${ev.err})` }); continue; }
+        if (ev.err) { out.push({ model, variant: '-', keep_previous: true, note: ev.err }); continue; }
         for (const [name, price] of ev.res) {
           if (!price) continue;
           out.push({ segment: 'Electric Scooter', model, variant: name.replace(/^TVS\s*/i, '').replace(new RegExp('^' + model + '\\s*', 'i'), '').trim() || 'Standard', price, note: 'Incl. charger & GST; before PM E-Drive subsidy' });
         }
-      } catch (e) { /* page failed; others continue */ }
+      } catch (e) { out.push({ model, variant: '-', keep_previous: true, note: String(e.message || e).slice(0, 120) }); }
     }
     return out;
   },

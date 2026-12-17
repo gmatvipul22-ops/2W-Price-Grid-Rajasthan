@@ -42,10 +42,13 @@ async function scrapeBrand(browser, name) {
       await page.waitForTimeout(4000);
     }
     const rows = await withTimeout(mod.run(page), BRAND_TIMEOUT_MS, mod.brand);
+    // A brand can flag a model whose page failed: its last known prices are kept.
+    const keep = (rows || []).filter((r) => r && r.keep_previous && r.model).map((r) => ({ brand: r.brand || mod.brand, model: String(r.model).trim(), note: r.note || '' }));
     return {
       mod,
+      keep,
       rows: (rows || [])
-        .filter((r) => r && r.model && r.variant)
+        .filter((r) => r && !r.keep_previous && r.model && r.variant)
         .map((r) => ({
           brand: r.brand || mod.brand,
           segment: r.segment || 'Motorcycle',
@@ -75,11 +78,13 @@ async function scrapeBrand(browser, name) {
   const log = { ran_at: new Date().toISOString(), brands: {} };
   const fresh = [];
   const refreshedBrands = new Set();
+  const keepModels = new Set(); // "brand|model" whose page failed this time
 
   for (const name of todo) {
     const started = Date.now();
     try {
-      const { mod, rows } = await scrapeBrand(browser, name);
+      const { mod, rows, keep } = await scrapeBrand(browser, name);
+      keep.forEach((k) => keepModels.add(k.brand + '|' + k.model));
       const priced = rows.filter((r) => r.price != null).length;
       const brandsHere = new Set(rows.map((r) => r.brand));
       const before = prevRows.filter((r) => brandsHere.has(r.brand)).length;
@@ -119,7 +124,8 @@ async function scrapeBrand(browser, name) {
   }
   // Brands not refreshed this time keep last month's rows, clearly marked.
   for (const r of prevRows) {
-    if (refreshedBrands.has(r.brand)) continue;
+    if (refreshedBrands.has(r.brand) && !keepModels.has(r.brand + '|' + r.model)) continue;
+    if (r.price == null && r.variant === 'All') continue; // old placeholder row
     if (usedIds.has(r.id)) continue;
     usedIds.add(r.id);
     if (r.checked_on === today && !r.stale) { out.push(baseline ? { ...r, is_new: false } : r); continue; } // collected earlier today
@@ -149,7 +155,15 @@ async function scrapeBrand(browser, name) {
 
   fs.mkdirSync(path.join(DATA, 'history'), { recursive: true });
   fs.writeFileSync(path.join(DATA, 'prices.json'), JSON.stringify({ checked_on: today, auto: true, baseline, rows: out, dropped }, null, 0));
-  fs.writeFileSync(path.join(DATA, 'history', `${today.slice(0, 7)}.json`), JSON.stringify({ month: today.slice(0, 7), rows: out }));
+  fs.writeFileSync(path.join(DATA, 'history', `${today.slice(0, 7)}.json`), JSON.stringify({ month: today.slice(0, 7), checked_on: today, rows: out }));
+  // List of every saved month, newest first, so the site can show one column per month.
+  const months = fs.readdirSync(path.join(DATA, 'history')).filter((f) => /^\d{4}-\d{2}\.json$/.test(f)).sort().reverse().map((f) => {
+    const m = f.slice(0, 7);
+    if (m === today.slice(0, 7)) return { month: m, checked_on: today };
+    try { const h = JSON.parse(fs.readFileSync(path.join(DATA, 'history', f), 'utf8')); return { month: m, checked_on: h.checked_on || (h.rows && h.rows[0] && h.rows[0].checked_on) || null }; }
+    catch { return { month: m, checked_on: null }; }
+  });
+  fs.writeFileSync(path.join(DATA, 'history', 'index.json'), JSON.stringify({ months }, null, 1));
   fs.writeFileSync(path.join(DATA, 'run-log.json'), JSON.stringify(log, null, 1));
   console.log(`Saved ${out.length} rows (${okCount}/${todo.length} brands refreshed, ${dropped.length} dropped variants).`);
 })();

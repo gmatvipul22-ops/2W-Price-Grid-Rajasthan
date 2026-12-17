@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Archivo+Narrow:wght@500;600&display=swap">
 <style>
-/* Layout: one column, header band → figures → brand ranges → full price list → coverage. Pink City accent on asphalt neutrals. */
+/* Layout: one column, header band → figures → full price list (one column per month) → coverage. Pink City accent on asphalt neutrals. */
 :root {
   --bg: #f6f4f5; --panel: #ffffff; --fg: #1d1a1c; --muted: #6b6468; --line: #e3dde0;
   --accent: #b8355f; --accent-soft: #f3dbe3; --up: #b42318; --down: #087443; --warn: #a15c07;
@@ -37,12 +37,8 @@ header h1 span { color: var(--accent); }
 .tile .sub { font-size: 13px; color: var(--muted); margin-top: 4px; }
 h2 { margin: 0; font-size: 18px; font-weight: 600; }
 .note { margin: 4px 0 14px; font-size: 13px; color: var(--muted); }
-.chart { position: relative; }
-.chart svg { display: block; width: 100%; height: auto; }
-.chart text { font-family: var(--font); fill: var(--fg); }
-.chart .tick { fill: var(--muted); font-size: 11px; }
-.tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.12); padding: 6px 10px; font-size: 12px; white-space: nowrap; }
-.tip b { display: block; color: var(--muted); font-weight: 500; }
+th .dt { display: block; font-size: 11px; font-weight: 500; color: var(--muted); }
+td.old { color: var(--muted); }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
 .filters select, .filters input { font: inherit; font-size: 14px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); min-width: 0; }
 .filters input[type=search] { flex: 1 1 220px; }
@@ -77,19 +73,13 @@ footer { font-size: 12px; color: var(--muted); }
   <section class="tiles" id="tiles">
     <div class="card tile"><div class="lbl">Variants priced</div><div class="big" id="t-priced">—</div><div class="sub" id="t-brands">—</div></div>
     <div class="card tile"><div class="lbl">Lowest ex-showroom</div><div class="big" id="t-min">—</div><div class="sub" id="t-min-l">—</div></div>
-    <div class="card tile"><div class="lbl">Price changes vs last month</div><div class="big" id="t-chg">—</div><div class="sub" id="t-chg-l">—</div></div>
+    <div class="card tile"><div class="lbl">Price changes vs previous month</div><div class="big" id="t-chg">—</div><div class="sub" id="t-chg-l">—</div></div>
     <div class="card tile"><div class="lbl">Checked on</div><div class="big" id="t-date">—</div><div class="sub">Refreshes on the 15th of every month</div></div>
-  </section>
-
-  <section class="card">
-    <h2>Price range by brand</h2>
-    <p class="note">Lowest to highest ex-showroom price across each brand's variants; the dark tick is the median. Log scale. Tap a brand to filter the list.</p>
-    <div class="chart" id="chart"></div>
   </section>
 
   <section class="card" id="list">
     <h2>All models and variants</h2>
-    <p class="note">Ex-showroom Jaipur, read from each brand's official website. Click a column heading to sort.</p>
+    <p class="note">Ex-showroom Jaipur, read from each brand's official website. One price column per month, newest first, with the date it was checked; a new column is added after every monthly refresh. Change compares the latest month with the month before it. Click a column heading to sort.</p>
     <div class="filters">
       <select id="f-brand" aria-label="Brand"></select>
       <select id="f-seg" aria-label="Segment"></select>
@@ -100,16 +90,7 @@ footer { font-size: 12px; color: var(--muted); }
     </div>
     <div class="scroll">
       <table>
-        <thead><tr>
-          <th data-k="brand"><button>Brand</button></th>
-          <th data-k="segment" class="hide-sm"><button>Segment</button></th>
-          <th data-k="model"><button>Model</button></th>
-          <th data-k="variant"><button>Variant</button></th>
-          <th data-k="price" class="num"><button>Ex-showroom</button></th>
-          <th data-k="prev_price" class="num hide-sm"><button>Last month</button></th>
-          <th data-k="change" class="num"><button>Change</button></th>
-          <th class="hide-sm">Notes</th>
-        </tr></thead>
+        <thead><tr id="head"></tr></thead>
         <tbody id="rows"></tbody>
       </table>
     </div>
@@ -129,17 +110,42 @@ const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR',
 const $ = (id) => document.getElementById(id);
 const fmtDate = (s) => s ? new Date(s + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-let ROWS = [], sortKey = 'brand', dir = 1;
+let ROWS = [], MONTHS = [], sortKey = 'brand', dir = 1;
+const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const monthName = (m) => new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
 
 async function load() {
   const [p, log] = await Promise.all([
     fetch('data/prices.json', { cache: 'no-store' }).then((r) => r.json()),
     fetch('data/run-log.json', { cache: 'no-store' }).then((r) => r.json()).catch(() => null),
   ]);
-  ROWS = p.rows.map((r) => ({ ...r, change: r.price != null && r.prev_price != null ? r.price - r.prev_price : null }));
+  // Every saved month (newest first). The latest month's prices come from prices.json itself.
+  const cur = (p.checked_on || '').slice(0, 7);
+  const idx = await fetch('data/history/index.json', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({ months: [] }));
+  const past = (idx.months || []).filter((m) => m.month < cur).sort((a, b) => b.month.localeCompare(a.month));
+  const hist = await Promise.all(past.map((m) => fetch(`data/history/${m.month}.json`, { cache: 'no-store' }).then((r) => r.json()).catch(() => null)));
+  MONTHS = [{ month: cur, checked_on: p.checked_on, key: 'price' }];
+  past.forEach((m, i) => {
+    const h = hist[i]; if (!h) return;
+    const byId = new Map(), byNorm = new Map();
+    for (const r of h.rows || []) if (!r.unmatched) { byId.set(r.id, r.price); byNorm.set(norm(r.id), r.price); }
+    MONTHS.push({ month: m.month, checked_on: m.checked_on || (h.rows[0] && h.rows[0].checked_on), key: 'm' + m.month, byId, byNorm });
+  });
+  ROWS = p.rows.map((r) => {
+    const o = { ...r };
+    MONTHS.slice(1).forEach((m, i) => {
+      let v = m.byId.has(r.id) ? m.byId.get(r.id) : m.byNorm.get(norm(r.id));
+      // The month just before this one is also what the refresh compared against.
+      if (v == null && i === 0 && r.prev_price != null) v = r.prev_price;
+      o[m.key] = v ?? null;
+    });
+    const before = MONTHS[1] ? o[MONTHS[1].key] : r.prev_price;
+    o.change = r.price != null && before != null ? r.price - before : null;
+    return o;
+  });
+  header();
   summary(p);
   status(log);
-  chart();
   filters();
   draw();
   dropped(p.dropped || []);
@@ -160,7 +166,7 @@ function summary(p) {
   $('t-chg-l').textContent = both.length ? `${up} up, ${changed.length - up} down` : 'First snapshot — nothing to compare yet';
   $('t-date').textContent = fmtDate(p.checked_on);
   $('lede').textContent = both.length
-    ? `${changed.length} of ${both.length} variants changed price since last month (${up} up, ${changed.length - up} down). Prices run from ${inr.format(lo.price)} to ${inr.format(hi.price)}.`
+    ? `${changed.length} of ${both.length} variants changed price since ${MONTHS[1] ? monthName(MONTHS[1].month) : 'last check'} (${up} up, ${changed.length - up} down). Prices run from ${inr.format(lo.price)} to ${inr.format(hi.price)}.`
     : `${priced.length} variants priced across ${brands} brands, from ${inr.format(lo.price)} to ${inr.format(hi.price)}. Month-on-month changes appear after the next refresh.`;
 }
 
@@ -175,48 +181,16 @@ function status(log) {
   for (const [n, b] of warn) { const c = el('span', 'chip bad', `${n}: check`); c.title = b.warning; box.append(c); }
 }
 
-function chart() {
-  const box = $('chart');
-  const groups = {};
-  for (const r of ROWS) if (r.price != null) (groups[r.brand] = groups[r.brand] || []).push(r.price);
-  const data = Object.entries(groups).map(([brand, ps]) => { ps.sort((a, b) => a - b); return { brand, n: ps.length, min: ps[0], max: ps[ps.length - 1], med: ps[Math.floor((ps.length - 1) / 2)] }; }).sort((a, b) => a.min - b.min);
-  const W = Math.max(320, box.clientWidth || 800), rowH = 28, top = 6, bottom = 26;
-  const H = top + bottom + data.length * rowH;
-  const NS = 'http://www.w3.org/2000/svg';
-  const mk = (t, a) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); return e; };
-  const svg = mk('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Price range by brand' });
-  box.replaceChildren(svg);
-  const meas = mk('text', { 'font-size': 12 }); svg.append(meas);
-  let lw = 0; for (const d of data) { meas.textContent = d.brand; lw = Math.max(lw, meas.getComputedTextLength()); } meas.remove();
-  const left = Math.min(lw + 12, W * 0.42), right = 34;
-  const lo = Math.log10(Math.min(...data.map((d) => d.min)) * 0.9), hi = Math.log10(Math.max(...data.map((d) => d.max)) * 1.1);
-  const x = (v) => left + (Math.log10(v) - lo) / (hi - lo) * (W - left - right);
-  const ticks = [50000, 100000, 200000, 500000, 1000000, 2000000, 5000000].filter((t) => Math.log10(t) >= lo && Math.log10(t) <= hi);
-  const short = (v) => v >= 1e5 ? `₹${v / 1e5}L` : `₹${v / 1e3}k`;
-  for (const t of ticks) {
-    svg.append(mk('line', { x1: x(t), x2: x(t), y1: top, y2: H - bottom, stroke: 'var(--line)' }));
-    const tx = mk('text', { x: x(t), y: H - 8, 'text-anchor': 'middle', class: 'tick' }); tx.textContent = short(t); svg.append(tx);
-  }
-  const tip = el('div', 'tip'); tip.hidden = true; box.append(tip);
-  data.forEach((d, i) => {
-    const y = top + i * rowH, bh = 14, cy = y + (rowH - bh) / 2;
-    const g = mk('g', { style: 'cursor:pointer' });
-    g.append(mk('rect', { x: 0, y, width: W, height: rowH, fill: 'transparent' }));
-    const lab = mk('text', { x: left - 10, y: y + rowH / 2 + 4, 'text-anchor': 'end', 'font-size': 12 }); lab.textContent = d.brand; g.append(lab);
-    g.append(mk('rect', { x: x(d.min), y: cy, width: Math.max(bh, x(d.max) - x(d.min)), height: bh, rx: 7, fill: 'var(--accent)', 'fill-opacity': 0.8 }));
-    g.append(mk('line', { x1: x(d.med), x2: x(d.med), y1: cy - 3, y2: cy + bh + 3, stroke: 'var(--fg)', 'stroke-width': 2 }));
-    const n = mk('text', { x: x(d.max) + 6, y: y + rowH / 2 + 4, class: 'tick' }); n.textContent = d.n; g.append(n);
-    g.addEventListener('mousemove', (ev) => {
-      tip.replaceChildren(el('b', null, `${d.brand} · ${d.n} variants`), el('div', null, `Lowest ${inr.format(d.min)}`), el('div', null, `Median ${inr.format(d.med)}`), el('div', null, `Highest ${inr.format(d.max)}`));
-      tip.hidden = false;
-      const r = box.getBoundingClientRect();
-      tip.style.left = Math.min(ev.clientX - r.left + 12, r.width - tip.offsetWidth) + 'px';
-      tip.style.top = (ev.clientY - r.top + 12) + 'px';
-    });
-    g.addEventListener('mouseleave', () => { tip.hidden = true; });
-    g.addEventListener('click', () => { $('f-brand').value = d.brand; draw(); $('list').scrollIntoView({ behavior: 'smooth' }); });
-    svg.append(g);
-  });
+function header() {
+  const tr = $('head'); tr.replaceChildren();
+  const th = (k, label, cls, date) => {
+    const c = el('th', cls); if (k) { c.dataset.k = k; const b = el('button', null, label); c.append(b); } else c.textContent = label;
+    if (date) c.append(el('span', 'dt', date)); tr.append(c);
+  };
+  th('brand', 'Brand'); th('segment', 'Segment', 'hide-sm'); th('model', 'Model'); th('variant', 'Variant');
+  MONTHS.forEach((m, i) => th(m.key, `Ex-showroom ${monthName(m.month)}`, 'num' + (i > 1 ? ' hide-sm' : ''), m.checked_on ? `checked ${fmtDate(m.checked_on)}` : ''));
+  th('change', 'Change', 'num', MONTHS[1] ? `vs ${monthName(MONTHS[1].month)}` : '');
+  th(null, 'Notes', 'hide-sm');
 }
 
 function filters() {
@@ -235,7 +209,7 @@ function filters() {
 
 function visible() {
   const b = $('f-brand').value, s = $('f-seg').value, q = $('f-q').value.toLowerCase(), c = $('f-chg').checked;
-  const num = ['price', 'prev_price', 'change'].includes(sortKey);
+  const num = sortKey === 'price' || sortKey === 'change' || sortKey[0] === 'm' && /^m\d/.test(sortKey);
   return ROWS.filter((r) => (!b || r.brand === b) && (!s || r.segment === s) && (!c || (r.change != null && r.change !== 0) || r.is_new) && (!q || `${r.brand} ${r.model} ${r.variant}`.toLowerCase().includes(q)))
     .sort((a, z) => {
       const av = a[sortKey], zv = z[sortKey];
@@ -256,7 +230,7 @@ function draw() {
     if (r.stale) v.append(el('span', 'pill stale', 'Not refreshed'));
     const p = td(tr, r.price != null ? inr.format(r.price) : '', 'num');
     if (r.price == null) p.append(el('span', 'pill na', 'Not listed'));
-    td(tr, r.prev_price != null ? inr.format(r.prev_price) : '', 'num hide-sm');
+    MONTHS.slice(1).forEach((m, i) => td(tr, r[m.key] != null ? inr.format(r[m.key]) : '', 'num old' + (i > 0 ? ' hide-sm' : '')));
     const c = td(tr, r.change == null ? '' : r.change === 0 ? '—' : (r.change > 0 ? '+' : '−') + inr.format(Math.abs(r.change)), 'num');
     if (r.change > 0) c.classList.add('up'); else if (r.change < 0) c.classList.add('down');
     td(tr, r.note || '', 'small hide-sm');
@@ -279,9 +253,10 @@ function dropped(list) {
 }
 
 function downloadCsv() {
-  const cols = ['brand', 'segment', 'model', 'variant', 'price', 'prev_price', 'change', 'basis', 'source', 'note', 'checked_on'];
+  const cols = ['brand', 'segment', 'model', 'variant', ...MONTHS.map((m) => m.key), 'change', 'basis', 'source', 'note'];
+  const names = ['Brand', 'Segment', 'Model', 'Variant', ...MONTHS.map((m) => `Ex-showroom ${monthName(m.month)} (checked ${m.checked_on || '?'})`), 'Change', 'Basis', 'Source', 'Note'];
   const esc = (v) => v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
-  const csv = [cols.join(','), ...visible().map((r) => cols.map((c) => esc(r[c])).join(','))].join('\n');
+  const csv = [names.map(esc).join(','), ...visible().map((r) => cols.map((c) => esc(r[c])).join(','))].join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' }));
   a.download = `jaipur-2w-prices-${(ROWS[0] && ROWS[0].checked_on) || 'latest'}.csv`;
@@ -289,7 +264,6 @@ function downloadCsv() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(chart, 150); });
 load().catch((e) => { $('lede').textContent = 'Could not load price data. ' + e.message; });
 </script>
 </body>
