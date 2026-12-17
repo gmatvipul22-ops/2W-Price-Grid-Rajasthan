@@ -1,11 +1,11 @@
 {
- "ran_at": "2026-12-17T07:10:24.203Z",
+ "ran_at": "2026-12-17T07:57:55.019Z",
  "brands": {
   "Hero MotoCorp": {
    "ok": true,
    "rows": 64,
    "priced": 64,
-   "seconds": 42
+   "seconds": 7
   },
   "VIDA (Hero)": {
    "ok": true,
@@ -15,9 +15,9 @@
   },
   "TVS Motor": {
    "ok": true,
-   "rows": 84,
-   "priced": 81,
-   "seconds": 40
+   "rows": 91,
+   "priced": 91,
+   "seconds": 145
   },
   "Bajaj Auto": {
    "ok": true,
@@ -29,13 +29,13 @@
    "ok": true,
    "rows": 5,
    "priced": 5,
-   "seconds": 25
+   "seconds": 32
   },
   "Honda": {
    "ok": true,
    "rows": 60,
    "priced": 52,
-   "seconds": 21
+   "seconds": 14
   },
   "Royal Enfield": {
    "ok": true,
@@ -47,13 +47,13 @@
    "ok": true,
    "rows": 24,
    "priced": 24,
-   "seconds": 14
+   "seconds": 18
   },
   "Yamaha": {
    "ok": true,
    "rows": 33,
    "priced": 33,
-   "seconds": 17
+   "seconds": 19
   },
   "Ather Energy": {
    "ok": true,
@@ -65,13 +65,13 @@
    "ok": true,
    "rows": 24,
    "priced": 24,
-   "seconds": 66
+   "seconds": 67
   }
  },
  "summary": {
   "brands_ok": 11,
   "brands_failed": 0,
-  "rows": 433,
+  "rows": 440,
   "dropped": 0
  }
 }
