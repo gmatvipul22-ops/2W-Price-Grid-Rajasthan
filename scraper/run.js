@@ -98,6 +98,14 @@ async function scrapeBrand(browser, name) {
   }
   await browser.close();
 
+  // A re-run on the same day keeps comparing with the previous month, not with this
+  // morning's run. "New" and "no longer listed" are only shown once both snapshots come
+  // from this scraper (the first automatic run is a baseline: the hand-collected seed
+  // data names some variants differently).
+  const sameDay = prevFile.checked_on === today;
+  const baseline = sameDay ? (prevFile.auto ? !!prevFile.baseline : true) : !prevFile.auto;
+  const prevPriceOf = (p) => (p.checked_on === today ? (p.prev_price ?? null) : p.price);
+
   // Build this month's table.
   const out = [];
   const usedIds = new Set();
@@ -106,19 +114,27 @@ async function scrapeBrand(browser, name) {
     if (usedIds.has(id)) continue;
     usedIds.add(id);
     const prev = prevById.get(id) || prevByNorm.get(norm(id));
-    out.push({ id, ...r, prev_price: prev ? prev.price : null, checked_on: today, is_new: !prev });
+    const isNew = baseline ? false : prev ? (prev.checked_on === today ? !!prev.is_new : false) : true;
+    out.push({ id, ...r, prev_price: prev ? prevPriceOf(prev) : null, checked_on: today, is_new: isNew });
   }
   // Brands not refreshed this time keep last month's rows, clearly marked.
   for (const r of prevRows) {
     if (refreshedBrands.has(r.brand)) continue;
     if (usedIds.has(r.id)) continue;
     usedIds.add(r.id);
-    out.push({ ...r, prev_price: r.prev_price ?? null, note: (r.stale ? r.note : `Not refreshed on ${today} (site error) — last checked ${r.checked_on}. ${r.note || ''}`).trim(), stale: true });
+    if (r.checked_on === today && !r.stale) { out.push(baseline ? { ...r, is_new: false } : r); continue; } // collected earlier today
+    out.push({ ...r, prev_price: r.prev_price ?? null, is_new: false, note: (r.stale ? r.note : `Not refreshed on ${today} (site error) — last checked ${r.checked_on}. ${r.note || ''}`).trim(), stale: true });
   }
   // Variants that disappeared from a refreshed brand's site.
   const outNorm = new Set(out.map((o) => norm(o.id)));
-  const dropped = prevRows.filter((r) => refreshedBrands.has(r.brand) && !outNorm.has(norm(r.id)))
-    .map((r) => ({ id: r.id, brand: r.brand, model: r.model, variant: r.variant, last_price: r.price, last_checked: r.checked_on }));
+  let dropped = [];
+  if (!baseline) {
+    const earlier = sameDay ? (prevFile.dropped || []) : [];
+    const gone = prevRows.filter((r) => refreshedBrands.has(r.brand) && r.checked_on !== today && !outNorm.has(norm(r.id)))
+      .map((r) => ({ id: r.id, brand: r.brand, model: r.model, variant: r.variant, last_price: r.price, last_checked: r.checked_on }));
+    const seenDrop = new Set();
+    dropped = [...earlier, ...gone].filter((d) => !outNorm.has(norm(d.id)) && !seenDrop.has(d.id) && seenDrop.add(d.id));
+  }
 
   out.sort((a, b) => a.brand.localeCompare(b.brand) || a.model.localeCompare(b.model) || (a.price ?? 1e12) - (b.price ?? 1e12));
 
@@ -132,7 +148,7 @@ async function scrapeBrand(browser, name) {
   }
 
   fs.mkdirSync(path.join(DATA, 'history'), { recursive: true });
-  fs.writeFileSync(path.join(DATA, 'prices.json'), JSON.stringify({ checked_on: today, rows: out, dropped }, null, 0));
+  fs.writeFileSync(path.join(DATA, 'prices.json'), JSON.stringify({ checked_on: today, auto: true, baseline, rows: out, dropped }, null, 0));
   fs.writeFileSync(path.join(DATA, 'history', `${today.slice(0, 7)}.json`), JSON.stringify({ month: today.slice(0, 7), rows: out }));
   fs.writeFileSync(path.join(DATA, 'run-log.json'), JSON.stringify(log, null, 1));
   console.log(`Saved ${out.length} rows (${okCount}/${todo.length} brands refreshed, ${dropped.length} dropped variants).`);
