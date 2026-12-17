@@ -1,73 +1,77 @@
 {
- "ran_at": "2026-12-16T13:05:11.447Z",
+ "ran_at": "2026-12-17T07:10:24.203Z",
  "brands": {
   "Hero MotoCorp": {
    "ok": true,
    "rows": 64,
    "priced": 64,
-   "seconds": 41
+   "seconds": 42
   },
   "VIDA (Hero)": {
    "ok": true,
    "rows": 9,
    "priced": 9,
-   "seconds": 8
+   "seconds": 10
   },
   "TVS Motor": {
    "ok": true,
    "rows": 84,
    "priced": 81,
-   "seconds": 34
+   "seconds": 40
   },
-  "bajaj": {
-   "ok": false,
-   "error": "page.evaluate: SyntaxError: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON",
+  "Bajaj Auto": {
+   "ok": true,
+   "rows": 33,
+   "priced": 33,
    "seconds": 5
   },
-  "chetak": {
-   "ok": false,
-   "error": "page.evaluate: SyntaxError: Unexpected token '<', \"<html>\r\n<h\"... is not valid JSON",
-   "seconds": 37
+  "Bajaj Auto (Chetak)": {
+   "ok": true,
+   "rows": 5,
+   "priced": 5,
+   "seconds": 25
   },
   "Honda": {
    "ok": true,
    "rows": 60,
    "priced": 52,
-   "seconds": 30
+   "seconds": 21
   },
-  "royalenfield": {
-   "ok": false,
-   "error": "Configurator did not load its price files",
-   "seconds": 60
+  "Royal Enfield": {
+   "ok": true,
+   "rows": 83,
+   "priced": 83,
+   "seconds": 62
   },
   "Suzuki": {
    "ok": true,
    "rows": 24,
    "priced": 24,
-   "seconds": 17
+   "seconds": 14
   },
   "Yamaha": {
    "ok": true,
-   "rows": 32,
-   "priced": 32,
-   "seconds": 21
+   "rows": 33,
+   "priced": 33,
+   "seconds": 17
   },
   "Ather Energy": {
    "ok": true,
    "rows": 14,
    "priced": 14,
-   "seconds": 6
+   "seconds": 5
   },
-  "ola": {
-   "ok": false,
-   "error": "no prices returned",
-   "seconds": 45
+  "Ola Electric": {
+   "ok": true,
+   "rows": 24,
+   "priced": 24,
+   "seconds": 66
   }
  },
  "summary": {
-  "brands_ok": 7,
-  "brands_failed": 4,
-  "rows": 378,
-  "dropped": 223
+  "brands_ok": 11,
+  "brands_failed": 0,
+  "rows": 433,
+  "dropped": 0
  }
 }
